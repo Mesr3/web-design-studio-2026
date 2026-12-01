@@ -12,7 +12,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: npm-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
@@ -20,22 +19,27 @@ concurrency:
 
 jobs:
   publish:
+    permissions:
+      contents: read
+      id-token: write
     # Never publish media archives or the moving main branch.
     if: >-
+      vars.NPM_PUBLISH_ENABLED == 'true' &&
       startsWith(github.event.release.tag_name || inputs.tag || github.ref_name, 'v') &&
       (github.event_name == 'release' || inputs.tag != '' || github.ref_type == 'tag')
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+          cache: '' # Publishing must not restore dependency caches.
       - name: Verify release tag matches the package
         run: |
           node --input-type=module <<'NODE'
