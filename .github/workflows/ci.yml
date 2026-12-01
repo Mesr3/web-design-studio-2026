@@ -103,7 +103,72 @@ jobs:
           node-version: 20
 
       - name: Install
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+
+      - name: Development dependency compatibility
+        run: |
+          npm exec --no -- gltf-transform --version
+          node --input-type=module <<'NODE'
+          import { createRequire } from 'node:module';
+          const require = createRequire(import.meta.url);
+          const assert = require('node:assert/strict');
+          const path = require('node:path');
+          const fs = require('node:fs');
+          const os = require('node:os');
+          // Resolve through actual consumers; leave ESLint's unrelated v3 intact.
+          // Caporal's published CommonJS export points to an absent file; its ESM entry is valid.
+          const caporal = createRequire(import.meta.resolve('@donmccurdy/caporal'));
+          const glob = caporal('glob');
+          const globConsumer = createRequire(caporal.resolve('glob'));
+          const eslintConsumer = createRequire(require.resolve('@typescript-eslint/typescript-estree'));
+          for (const consumer of [globConsumer, eslintConsumer]) {
+            const mm = consumer('minimatch');
+            assert.equal(mm.minimatch('assets/example.glb', '**/*.glb'), true);
+            assert.equal(mm.minimatch('assets/example.png', '**/*.glb'), false);
+            assert.equal(new mm.Minimatch('**/*.glb').match('assets/example.glb'), true);
+          }
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glob-compat-'));
+          fs.mkdirSync(path.join(dir, 'assets'));
+          fs.writeFileSync(path.join(dir, 'assets', 'example.glb'), 'fixture');
+          fs.writeFileSync(path.join(dir, 'assets', 'other.png'), 'fixture');
+          assert.deepEqual(glob.sync('assets/*.glb', { cwd: dir }), ['assets/example.glb']);
+          const amplified = Array.from({ length: 14 }, (_, i) => `**/../x${i}/y${i}`).join('/');
+          assert.throws(() => glob.sync(amplified, { cwd: dir }), RangeError);
+          assert.throws(() => glob.sync('*', { cwd: dir, ignore: [amplified] }), RangeError);
+          async function bounded(task) {
+            let timer;
+            try {
+              return await Promise.race([
+                task,
+                new Promise((_, reject) => {
+                  timer = setTimeout(() => reject(new Error('glob cancellation timed out')), 5000);
+                }),
+              ]);
+            } finally {
+              clearTimeout(timer);
+            }
+          }
+          const signal = AbortSignal.abort(new Error('expected-abort'));
+          await assert.rejects(bounded(glob.glob('**/*', { cwd: dir, signal })), /expected-abort/);
+          const controller = new AbortController();
+          let reads = 0;
+          const trackedFs = {
+            ...fs,
+            readdir(directory, options, callback) {
+              reads++;
+              fs.readdir(directory, options, (error, entries) => {
+                if (!controller.signal.aborted) controller.abort(new Error('active-abort'));
+                callback(error, entries);
+              });
+            },
+          };
+          await assert.rejects(
+            bounded(glob.glob('**/*', { cwd: dir, fs: trackedFs, signal: controller.signal })),
+            /active-abort/
+          );
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          assert.equal(reads, 1, 'aborted traversal must not start another directory read');
+          NODE
 
       - name: Typecheck
         run: npm run typecheck
