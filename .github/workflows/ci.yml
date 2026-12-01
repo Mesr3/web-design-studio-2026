@@ -103,7 +103,42 @@ jobs:
           node-version: 20
 
       - name: Install
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+
+      - name: Development dependency compatibility
+        run: |
+          npm exec --no -- gltf-transform --version
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const path = require('node:path');
+          const fs = require('node:fs');
+          const os = require('node:os');
+          const { createRequire } = require('node:module');
+          // Resolve through actual consumers; leave ESLint's unrelated v3 intact.
+          const caporal = createRequire(require.resolve('@donmccurdy/caporal'));
+          const glob = caporal('glob');
+          const globConsumer = createRequire(caporal.resolve('glob'));
+          const eslintConsumer = createRequire(require.resolve('@typescript-eslint/typescript-estree'));
+          for (const consumer of [globConsumer, eslintConsumer]) {
+            const mm = consumer('minimatch');
+            assert.equal(mm.minimatch('assets/example.glb', '**/*.glb'), true);
+            assert.equal(mm.minimatch('assets/example.png', '**/*.glb'), false);
+            assert.equal(new mm.Minimatch('**/*.glb').match('assets/example.glb'), true);
+          }
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'glob-compat-'));
+          fs.mkdirSync(path.join(dir, 'assets'));
+          fs.writeFileSync(path.join(dir, 'assets', 'example.glb'), 'fixture');
+          fs.writeFileSync(path.join(dir, 'assets', 'other.png'), 'fixture');
+          assert.deepEqual(glob.sync('assets/*.glb', { cwd: dir }), ['assets/example.glb']);
+          const amplified = Array.from({ length: 14 }, (_, i) => `**/../x${i}/y${i}`).join('/');
+          assert.throws(() => glob.sync(amplified, { cwd: dir }), RangeError);
+          assert.throws(() => glob.sync('*', { cwd: dir, ignore: [amplified] }), RangeError);
+          const signal = AbortSignal.abort(new Error('expected-abort'));
+          glob.glob('**/*', { cwd: dir, signal }).then(
+            () => { throw new Error('aborted traversal unexpectedly resolved'); },
+            (error) => { assert.equal(error.message, 'expected-abort'); }
+          ).catch((error) => { console.error(error); process.exitCode = 1; });
+          NODE
 
       - name: Typecheck
         run: npm run typecheck

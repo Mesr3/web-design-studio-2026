@@ -19,3 +19,7 @@ Reference snapshots in separate archive repositories are preserved. Review the o
 ## Reporting
 
 Use a private GitHub security report when that option is available. Do not post secret values in public issues. Suspected active credentials require local validation and an explicit owner decision before revocation or history rewriting.
+
+## Development dependency fixes
+
+The Next.js template overrides glob to 14.0.6 and minimatch's 9.x/10.x consumers to 11.0.1 to address GHSA-3g3m-2fjr-6pw4 and GHSA-g3hv-75wg-m249, including the follow-up glob advisory GHSA-qxr8-q827-836c. ESLint's separate minimatch 3.x consumers retain their existing dependency ranges. The targeted CI job uses the lockfile with `npm ci`, exercises the glTF CLI and the actual glob/minimatch consumers, and then runs the existing typecheck and production build. These are major dependency updates; the fork's Node 20 CI is the compatibility boundary, not a claim covering every downstream environment.
