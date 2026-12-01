@@ -12,18 +12,23 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  actions: read
 
 jobs:
   watch:
+    if: ${{ vars.WEEKLY_WATCH_ENABLED == 'true' }}
+    permissions:
+      contents: read
+      issues: write
+      actions: read
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      REPO: MustBeSimo/web-design-studio
+      REPO: ${{ github.repository }}
       SITE: https://mustbesimo.github.io/web-design-studio
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Collect metrics
         shell: bash {0}
         run: |
